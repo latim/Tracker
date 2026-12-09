@@ -11,4 +11,4 @@ Roda em segundo plano na bandeja do Windows.</p>
 
 ## Aviso
 
-Projeto de fã, sem relação com a Riot Games. Mostrar dados que o jogo não exibe (como nick e rank dos inimigos) pode ir contra as regras da Riot. Use por sua conta e risco.
+Projeto de fã, sem relação com a Riot Games, Pode ir contra as regras da Riot. Use por sua conta e risco.
