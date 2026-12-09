@@ -1,16 +1,3 @@
-"""
-Overlay leve pro Valorant: mostra enquanto voce SEGURA TAB
-seu time e o time inimigo separados, com [agente] nick | rank atual | rank pico.
-
-Roda em segundo plano com um iconezinho na bandeja do Windows (perto do relogio),
-igual o Discord. Botao direito no icone: iniciar com o Windows / sair.
-
-Como usar (script):  pip install requests pillow pystray  ->  python valorant_overlay.py
-Como .exe:           rode o build.bat (gera dist\\ValorantOverlay.exe)
-
-Os icones baixados e o cache ficam em %LOCALAPPDATA%\\ValorantOverlay.
-Windows apenas. Se nao for BR, muda REGIAO/SHARD.
-"""
 import base64
 import ctypes
 import json
@@ -21,7 +8,6 @@ import time
 import tkinter as tk
 from concurrent.futures import ThreadPoolExecutor
 
-# sem console (exe --noconsole) sys.stdout vira None e o print quebraria
 if sys.stdout is None:
     sys.stdout = open(os.devnull, "w")
 if sys.stderr is None:
@@ -38,40 +24,37 @@ except ImportError:
     print("Falta instalar o Pillow. Roda: pip install pillow")
     raise SystemExit(1)
 
-urllib3.disable_warnings()  # so pro client local da Riot (certificado proprio)
+urllib3.disable_warnings()
 
-# ---------------- CONFIG ----------------
-REGIAO = "br"      # br, latam, na, eu, ap, kr
-SHARD = "na"       # br e latam usam "na"
-POS_X, POS_Y = 10, 10    # posicao do overlay na tela (pixels, canto superior esquerdo)
-TECLA_MOSTRAR = 0x09     # TAB (overlay so aparece enquanto segura)
-INTERVALO = 2            # segundos entre checagens da partida
-AVISO_SEGUNDOS = 5       # quanto tempo o aviso "Tracker ativo" fica na tela
-ALPHA = 0.92             # opacidade do fundo (0.0 a 1.0)
-MOSTRAR_INIMIGOS = True            # False = mostra so o seu time (mais seguro)
-RESPEITAR_NOMES_OCULTOS = True     # True = nao revela o nick de quem esta com nome escondido no jogo
+REGIAO = "br"
+SHARD = "na"
+POS_X, POS_Y = 10, 10
+TECLA_MOSTRAR = 0x09
+INTERVALO = 2
+AVISO_SEGUNDOS = 5
+ALPHA = 0.92
+MOSTRAR_INIMIGOS = True
+RESPEITAR_NOMES_OCULTOS = True
 
-ESCALA = 1.35            # tamanho do overlay: 1.0 = pequeno, 1.35 = padrao, 1.6 = grande
+ESCALA = 1.35
 
 
 def E(v):
-    """Aplica a ESCALA num tamanho em pixels."""
     return int(round(v * ESCALA))
 
 
-ICONE = E(22)               # tamanho dos icones em pixels
-ALTURA_LINHA = E(28)        # altura de cada jogador
-ALTURA_HEADER = E(24)       # altura do titulo de cada time
-ESPACO_TIMES = E(6)         # espaco entre o seu time e o inimigo
-LARGURA = E(290)            # largura do painel de jogadores
-LARGURA_TEXTO = E(330)      # largura do aviso e das linhas de status
-# posicoes (x) de cada coluna
+ICONE = E(22)
+ALTURA_LINHA = E(28)
+ALTURA_HEADER = E(24)
+ESPACO_TIMES = E(6)
+LARGURA = E(290)
+LARGURA_TEXTO = E(330)
 X_AGENTE, X_NICK, X_RANK, X_PICO = E(12), E(42), E(198), E(244)
-BARRA = E(3)                # espessura da barra colorida do time
+BARRA = E(3)
 
 FUNDO = "#0f1923"
-FUNDO_ALT = "#132130"            # listra sutil nas linhas do seu time
-FUNDO_INI = "#1a1419"            # fundo do time inimigo (leve tom avermelhado)
+FUNDO_ALT = "#132130"
+FUNDO_INI = "#1a1419"
 FUNDO_INI_ALT = "#201519"
 FUNDO_HEADER = "#0a1219"
 BORDA = "#243445"
@@ -80,7 +63,6 @@ COR_PICO = "#8A97A6"
 COR_ALIADO = "#3DDC97"
 COR_INIMIGO = "#FF5A5F"
 COR_EU = "#FFD166"
-# ----------------------------------------
 
 GLZ = f"https://glz-{REGIAO}-1.{SHARD}.a.pvp.net"
 PD = f"https://pd.{SHARD}.a.pvp.net"
@@ -90,7 +72,6 @@ ICON_DIR = os.path.join(PASTA_APP, "icones")
 DADOS_CACHE = os.path.join(ICON_DIR, "dados.json")
 LANCZOS = getattr(Image, "Resampling", Image).LANCZOS
 
-# Sessao reaproveita a conexao (mais rapido) e tenta de novo se a rede falhar
 SESSAO = requests.Session()
 SESSAO.mount("https://", HTTPAdapter(
     pool_maxsize=16,
@@ -98,7 +79,6 @@ SESSAO.mount("https://", HTTPAdapter(
 ))
 
 
-# ---------- acesso ao client local da Riot ----------
 def ler_lockfile():
     caminho = os.path.join(os.environ["LOCALAPPDATA"], "Riot Games", "Riot Client", "Config", "lockfile")
     with open(caminho) as f:
@@ -108,7 +88,7 @@ def ler_lockfile():
 
 def montar_headers():
     porta, senha = ler_lockfile()
-    with ThreadPoolExecutor(max_workers=2) as ex:   # token e versao ao mesmo tempo
+    with ThreadPoolExecutor(max_workers=2) as ex:
         f_token = ex.submit(lambda: requests.get(
             f"https://127.0.0.1:{porta}/entitlements/v1/token",
             auth=("riot", senha), verify=False, timeout=5).json())
@@ -131,9 +111,7 @@ def montar_headers():
     return headers, r["subject"]
 
 
-# ---------- dados estaticos (nomes e icones) ----------
 def carregar_ranks():
-    """Retorna (nomes por tier, url do icone por tier)."""
     tiers = SESSAO.get("https://valorant-api.com/v1/competitivetiers", timeout=10).json()["data"][-1]["tiers"]
     nomes = {t["tier"]: t["tierName"].title() for t in tiers}
     urls = {t["tier"]: t.get("smallIcon") for t in tiers if t.get("smallIcon")}
@@ -141,7 +119,6 @@ def carregar_ranks():
 
 
 def carregar_agentes():
-    """Retorna (nome por uuid, url do icone por uuid)."""
     dados = SESSAO.get("https://valorant-api.com/v1/agents?isPlayableCharacter=true", timeout=10).json()["data"]
     nomes = {a["uuid"].lower(): a["displayName"] for a in dados}
     urls = {a["uuid"].lower(): a.get("displayIconSmall") or a.get("displayIcon") for a in dados}
@@ -149,7 +126,6 @@ def carregar_agentes():
 
 
 def carregar_dados_estaticos():
-    """Usa o cache em disco (7 dias) pra iniciar rapido; senao busca os dois em paralelo."""
     try:
         with open(DADOS_CACHE, encoding="utf-8") as f:
             d = json.load(f)
@@ -183,13 +159,12 @@ def baixar_um(nome, url):
         if r.ok:
             with open(caminho + ".tmp", "wb") as f:
                 f.write(r.content)
-            os.replace(caminho + ".tmp", caminho)  # evita ler arquivo pela metade
+            os.replace(caminho + ".tmp", caminho)
     except Exception:
         pass
 
 
 def preparar_estaticos(estado):
-    """Roda em segundo plano, junto com a conexao: carrega nomes e baixa so os icones que faltam, em paralelo."""
     try:
         os.makedirs(ICON_DIR, exist_ok=True)
         rank_nomes, rank_urls, ag_nomes, ag_urls = carregar_dados_estaticos()
@@ -204,9 +179,7 @@ def preparar_estaticos(estado):
     estado["icones_prontos"] = True
 
 
-# ---------- partida ----------
 def achar_partida(headers, puuid):
-    """Agent select (pregame) primeiro, depois partida em andamento (core-game)."""
     for base in ("pregame", "core-game"):
         r = SESSAO.get(f"{GLZ}/{base}/v1/players/{puuid}", headers=headers, timeout=5)
         if r.status_code != 200:
@@ -230,14 +203,13 @@ def pegar_nomes(headers, puuids):
 
 
 def pegar_ranks(headers, puuid):
-    """Retorna (tier_atual, tier_pico), ou None se a consulta falhou (pra tentar de novo)."""
     try:
         r = SESSAO.get(f"{PD}/mmr/v1/players/{puuid}", headers=headers, timeout=5)
     except requests.exceptions.RequestException:
         return None
     if r.status_code == 404:
-        return 0, 0   # jogador sem nenhum dado ranqueado
-    if not r.ok:      # 429 (muitas consultas), 5xx etc: NAO guarda, tenta de novo depois
+        return 0, 0
+    if not r.ok:
         return None
     d = r.json()
     ult = d.get("LatestCompetitiveUpdate") or {}
@@ -246,7 +218,6 @@ def pegar_ranks(headers, puuid):
     comp = (d.get("QueueSkills") or {}).get("competitive") or {}
     for temporada in (comp.get("SeasonalInfoBySeasonID") or {}).values():
         temporada = temporada or {}
-        # rank final de cada ato + todos os ranks em que a pessoa ja venceu partidas
         pico = max(pico, int(temporada.get("Rank") or 0), int(temporada.get("CompetitiveTier") or 0))
         for tier in (temporada.get("WinsByTier") or {}):
             pico = max(pico, int(tier))
@@ -254,16 +225,13 @@ def pegar_ranks(headers, puuid):
 
 
 def curto(tier, nomes):
-    """Texto curto do rank (so usado se o icone nao estiver disponivel)."""
     if tier < 3:
         return "Unr"
     partes = nomes.get(tier, "?").split()
     return f"{partes[0][:3]} {partes[1]}" if len(partes) > 1 else partes[0][:3]
 
 
-# ---------- coleta em segundo plano ----------
 def registrar(estado, msg):
-    """Guarda o status e imprime no terminal so quando muda."""
     if estado.get("status") != msg:
         estado["status"] = msg
         print(f"[{time.strftime('%H:%M:%S')}] {msg}", flush=True)
@@ -277,14 +245,14 @@ def worker(estado):
     cache_nomes, cache_rank = {}, {}
     while True:
         try:
-            if headers is None or time.time() - t_login > 1200:  # renova token a cada 20 min
+            if headers is None or time.time() - t_login > 1200:
                 headers, puuid = montar_headers()
                 t_login = time.time()
-                if not conectado:   # acabou de conectar no Valorant: mostra o aviso
+                if not conectado:
                     conectado = True
                     estado["aviso_ate"] = time.time() + AVISO_SEGUNDOS
                     registrar(estado, "conectado ao Valorant")
-            if time.time() - t_cache > 900:  # renova o cache de ranks a cada 15 min
+            if time.time() - t_cache > 900:
                 cache_nomes.clear()
                 cache_rank.clear()
                 t_cache = time.time()
@@ -297,7 +265,6 @@ def worker(estado):
                 faltam_nomes = [p["Subject"] for p in alvo if p["Subject"] not in cache_nomes]
                 pendentes = [p["Subject"] for p in alvo if p["Subject"] not in cache_rank]
 
-                # nomes e ranks de todo mundo ao mesmo tempo
                 if faltam_nomes or pendentes:
                     with ThreadPoolExecutor(max_workers=6) as ex:
                         f_nomes = ex.submit(pegar_nomes, headers, faltam_nomes) if faltam_nomes else None
@@ -312,7 +279,7 @@ def worker(estado):
                 nomes_agentes = estado.get("ag_nomes", {})
                 for p in alvo:
                     s = p["Subject"]
-                    dados = cache_rank.get(s)   # None = ainda nao conseguiu (mostra "...")
+                    dados = cache_rank.get(s)
                     oculto = bool((p.get("PlayerIdentity") or {}).get("Incognito"))
                     nick = "Oculto" if (oculto and RESPEITAR_NOMES_OCULTOS) else cache_nomes.get(s, "?")
                     agente_id = (p.get("CharacterID") or "").lower()
@@ -338,21 +305,18 @@ def worker(estado):
             estado["linhas"] = linhas
             registrar(estado, f"{len(linhas)} jogadores na partida" if linhas else "sem partida (entra no agent select)")
         except requests.exceptions.RequestException as e:
-            # queda de conexao momentanea (ex.: troca de agent select pra partida): mantem o que ja tinha
             registrar(estado, f"rede instavel ({type(e).__name__}), tentando de novo")
             time.sleep(1)
             continue
         except Exception as e:
-            headers = None    # client fechado ou token velho: tenta de novo
-            conectado = False  # quando reconectar, mostra o aviso de novo
+            headers = None
+            conectado = False
             estado["linhas"] = []
             registrar(estado, f"erro: {type(e).__name__}: {e}")
         time.sleep(INTERVALO)
 
 
-# ---------- icone da bandeja / iniciar com o Windows ----------
 def criar_icone(tam=64):
-    """Icone do app: usa a foto escolhida no build (icone_app.png embutido no exe); senao desenha um padrao."""
     pasta = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
     foto = os.path.join(pasta, "icone_app.png")
     if os.path.exists(foto):
@@ -402,7 +366,6 @@ def definir_autostart(ligar):
 
 
 def iniciar_bandeja(estado):
-    """Icone perto do relogio. Retorna o icone (ou None se o pystray nao estiver instalado)."""
     try:
         import pystray
     except ImportError:
@@ -410,7 +373,7 @@ def iniciar_bandeja(estado):
         return None
 
     def sair(icon, item):
-        estado["sair"] = True     # a janela principal fecha sozinha no proximo ciclo
+        estado["sair"] = True
         icon.stop()
 
     def alternar_autostart(icon, item):
@@ -428,26 +391,22 @@ def iniciar_bandeja(estado):
 
 
 def ja_esta_rodando():
-    """Impede abrir duas copias (ficaria um overlay em cima do outro)."""
     try:
         ctypes.windll.kernel32.CreateMutexW(None, False, "Local\\ValorantOverlayTAB")
-        return ctypes.windll.kernel32.GetLastError() == 183   # ERROR_ALREADY_EXISTS
+        return ctypes.windll.kernel32.GetLastError() == 183
     except Exception:
         return False
 
 
-# ---------- overlay ----------
 def tornar_click_through(root):
     root.update_idletasks()
     user32 = ctypes.windll.user32
     hwnd = user32.GetParent(root.winfo_id()) or root.winfo_id()
     estilo = user32.GetWindowLongW(hwnd, -20)
-    # LAYERED | TRANSPARENT (click-through) | TOOLWINDOW (some da barra de tarefas)
     user32.SetWindowLongW(hwnd, -20, estilo | 0x80000 | 0x20 | 0x80)
 
 
 def montar_itens(linhas):
-    """Transforma a lista de jogadores em itens de desenho: titulo do time, jogadores, espaco."""
     if not linhas or "texto" in linhas[0]:
         return linhas
     itens = []
@@ -475,7 +434,6 @@ def main():
         return
     estado = {"linhas": [], "status": None, "icones_prontos": False, "aviso_ate": 0, "sair": False}
     print("Overlay rodando. Segura TAB pra ver (sem partida, mostra uma linha de status).", flush=True)
-    # tudo em segundo plano e ao mesmo tempo: icones/nomes e conexao com o Valorant
     threading.Thread(target=preparar_estaticos, args=(estado,), daemon=True).start()
     threading.Thread(target=worker, args=(estado,), daemon=True).start()
     bandeja = iniciar_bandeja(estado)
@@ -483,7 +441,7 @@ def main():
     root = tk.Tk()
     root.overrideredirect(True)
     root.attributes("-topmost", True)
-    root.attributes("-alpha", 0.0)   # invisivel ate segurar TAB
+    root.attributes("-alpha", 0.0)
     root.configure(bg=FUNDO)
     canvas = tk.Canvas(root, bg=FUNDO, highlightthickness=0, width=LARGURA, height=1)
     canvas.pack()
@@ -491,7 +449,7 @@ def main():
     tornar_click_through(root)
 
     ui = {"desenhado": None}
-    imagens = {}   # cache dos icones ja carregados (precisa manter referencia)
+    imagens = {}
     fonte = ("Segoe UI Semibold", E(10))
     fonte_header = ("Segoe UI", E(8), "bold")
     fonte_pequena = ("Segoe UI", E(8), "bold")
@@ -523,7 +481,6 @@ def main():
         canvas.create_text(X_PICO + ICONE // 2, meio, text="PICO", font=fonte_label, fill=COR_PICO)
 
     def desenhar_jogador(y0, l, largura):
-        """Desenha um jogador. Retorna True se faltou algum icone (ainda baixando)."""
         meio = y0 + ALTURA_LINHA // 2
         listra = l["idx"] % 2 == 1
         if l["aliado"]:
@@ -532,10 +489,10 @@ def main():
             bg = FUNDO_INI_ALT if listra else FUNDO_INI
         cor = COR_ALIADO if l["aliado"] else COR_INIMIGO
         canvas.create_rectangle(0, y0, largura, y0 + ALTURA_LINHA, fill=bg, outline="")
-        canvas.create_rectangle(0, y0, BARRA, y0 + ALTURA_LINHA, fill=cor, outline="")  # barra do time
+        canvas.create_rectangle(0, y0, BARRA, y0 + ALTURA_LINHA, fill=cor, outline="")
 
         faltou = False
-        if l["agente_id"]:   # vazio = ainda nao escolheu agente (nao desenha nada)
+        if l["agente_id"]:
             im = icone("agente", l["agente_id"])
             if im:
                 canvas.create_image(X_AGENTE, meio, image=im, anchor="w")
@@ -566,7 +523,7 @@ def main():
         faltou = False
         for it in itens:
             tipo = it.get("tipo")
-            if "texto" in it:  # aviso ou linha de status
+            if "texto" in it:
                 cor = COR_ALIADO if it.get("aviso") else COR_PICO
                 canvas.create_rectangle(0, y, largura, y + ALTURA_LINHA, fill=FUNDO, outline="")
                 canvas.create_rectangle(0, y, BARRA, y + ALTURA_LINHA, fill=cor, outline="")
@@ -577,7 +534,7 @@ def main():
             elif tipo == "jogador":
                 faltou |= desenhar_jogador(y, it, largura)
             y += altura_item(it)
-        canvas.create_rectangle(0, 0, largura - 1, max(1, y) - 1, outline=BORDA)  # borda fina
+        canvas.create_rectangle(0, 0, largura - 1, max(1, y) - 1, outline=BORDA)
         return y, faltou
 
     def atualizar():
@@ -594,7 +551,7 @@ def main():
         itens = montar_itens(linhas)
         largura = LARGURA_TEXTO if (itens and "texto" in itens[0]) else LARGURA
 
-        if itens != ui["desenhado"]:  # so redesenha quando muda algo
+        if itens != ui["desenhado"]:
             canvas.delete("all")
             altura, faltou = desenhar(itens, largura)
             altura = max(1, altura)
@@ -602,7 +559,6 @@ def main():
             root.geometry(f"{largura}x{altura}+{POS_X}+{POS_Y}")
             root.attributes("-alpha", ALPHA if itens else 0.0)
             root.attributes("-topmost", True)
-            # se algum icone ainda esta baixando, redesenha de novo no proximo ciclo
             ui["desenhado"] = None if (faltou and not estado["icones_prontos"]) else [dict(i) for i in itens]
         root.after(50, atualizar)
 
